@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Instagram Followers Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f0f2f5;
+      color: #1c1e21;
+      padding: 20px;
+    }
+    h1 {
+      font-size: 22px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .container { max-width: 900px; margin: 0 auto; }
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+    button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      transition: background 0.2s;
+    }
+    .btn-primary { background: #0095f6; color: white; }
+    .btn-primary:hover { background: #1877f2; }
+    .btn-secondary { background: #e4e6eb; color: #1c1e21; }
+    .btn-secondary:hover { background: #d8dadf; }
+    .btn-export { background: #42b72a; color: white; }
+    .btn-export:hover { background: #36a420; }
+    .status {
+      font-size: 13px;
+      color: #65676b;
+      margin-left: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: white;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    th {
+      background: #f7f8fa;
+      padding: 10px 12px;
+      text-align: left;
+      font-size: 13px;
+      font-weight: 600;
+      color: #65676b;
+      border-bottom: 1px solid #e4e6eb;
+      position: sticky;
+      top: 0;
+    }
+    td {
+      padding: 8px 12px;
+      border-bottom: 1px solid #e4e6eb;
+      font-size: 14px;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover { background: #f7f8fa; }
+    input[type="text"] {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      font-size: 14px;
+      outline: none;
+      background: transparent;
+    }
+    input[type="text"]:focus {
+      border-color: #0095f6;
+      background: white;
+    }
+    .loading {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid #ddd;
+      border-top-color: #0095f6;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error { color: #e41e3f; }
+    .success { color: #42b72a; }
+    .row-num {
+      text-align: center;
+      color: #999;
+      font-size: 12px;
+      width: 40px;
+    }
+    .col-url { width: 35%; }
+    .col-username { width: 15%; }
+    .col-name { width: 25%; }
+    .col-followers { width: 15%; }
+    .col-status { width: 10%; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📊 Instagram Followers Dashboard</h1>
+    <div class="toolbar">
+      <button class="btn-primary" onclick="addRow()">+ Add Row</button>
+      <button class="btn-secondary" onclick="addRows(5)">+ 5 Rows</button>
+      <button class="btn-export" onclick="exportCSV()">Export CSV</button>
+      <span class="status" id="statusText"></span>
+    </div>
+    <table id="sheet">
+      <thead>
+        <tr>
+          <th class="row-num">#</th>
+          <th class="col-url">Instagram URL</th>
+          <th class="col-username">Username</th>
+          <th class="col-name">Full Name</th>
+          <th class="col-followers">Followers</th>
+          <th class="col-status">Status</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <script>
+    let rowCounter = 0;
+
+    function addRow() {
+      rowCounter++;
+      const tbody = document.getElementById('tbody');
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="row-num">${rowCounter}</td>
+        <td class="col-url"><input type="text" placeholder="https://instagram.com/username" oninput="onUrlInput(this)"></td>
+        <td class="col-username" data-field="username"></td>
+        <td class="col-name" data-field="full_name"></td>
+        <td class="col-followers" data-field="followers"></td>
+        <td class="col-status" data-field="status"></td>
+      `;
+      tbody.appendChild(tr);
+      const input = tr.querySelector('input');
+      input.focus();
+    }
+
+    function addRows(n) {
+      for (let i = 0; i < n; i++) addRow();
+    }
+
+    let debounceTimers = new Map();
+
+    function onUrlInput(input) {
+      const tr = input.closest('tr');
+      const url = input.value.trim();
+      const rowIdx = tr.rowIndex;
+
+      // Clear previous debounce
+      if (debounceTimers.has(rowIdx)) clearTimeout(debounceTimers.get(rowIdx));
+
+      if (!url) {
+        setCell(tr, 'username', '');
+        setCell(tr, 'full_name', '');
+        setCell(tr, 'followers', '');
+        setCell(tr, 'status', '');
+        return;
+      }
+
+      // Show loading immediately
+      setCell(tr, 'username', '');
+      setCell(tr, 'full_name', '');
+      setCell(tr, 'followers', '');
+      setCell(tr, 'status', '<span class="loading"></span>');
+
+      debounceTimers.set(rowIdx, setTimeout(() => fetchProfile(tr, url), 600));
+    }
+
+    async function fetchProfile(tr, url) {
+      try {
+        const resp = await fetch('/api/profile?url=' + encodeURIComponent(url));
+        const data = await resp.json();
+
+        if (data.error && data.followers === 'Error') {
+          setCell(tr, 'username', data.username || 'Error');
+          setCell(tr, 'full_name', '<span class="error">Error</span>');
+          setCell(tr, 'followers', '<span class="error">—</span>');
+          setCell(tr, 'status', '<span class="error">✕</span>');
+        } else {
+          setCell(tr, 'username', data.username || '');
+          setCell(tr, 'full_name', data.full_name || '');
+          setCell(tr, 'followers', formatNumber(data.followers));
+          setCell(tr, 'status', '<span class="success">✓</span>');
+        }
+      } catch (e) {
+        setCell(tr, 'status', '<span class="error">✕</span>');
+        setCell(tr, 'full_name', '<span class="error">Request failed</span>');
+      }
+    }
+
+    function setCell(tr, field, html) {
+      const cell = tr.querySelector(`[data-field="${field}"]`);
+      if (cell) cell.innerHTML = html;
+    }
+
+    function formatNumber(n) {
+      if (n === 'Error' || n === null || n === undefined) return '—';
+      const num = Number(n);
+      if (isNaN(num)) return n;
+      return num.toLocaleString();
+    }
+
+    function exportCSV() {
+      const rows = document.querySelectorAll('#tbody tr');
+      let csv = 'URL,Username,Full Name,Followers\n';
+      rows.forEach(tr => {
+        const url = tr.querySelector('input')?.value || '';
+        const username = tr.querySelector('[data-field="username"]')?.textContent || '';
+        const fullName = tr.querySelector('[data-field="full_name"]')?.textContent || '';
+        const followers = tr.querySelector('[data-field="followers"]')?.textContent || '';
+        csv += `"${url}","${username}","${fullName}","${followers}"\n`;
+      });
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'instagram_results.csv';
+      a.click();
+    }
+
+    // Start with 3 rows
+    addRows(3);
+  </script>
+</body>
+</html>
