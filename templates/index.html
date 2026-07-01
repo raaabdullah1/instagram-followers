@@ -91,6 +91,25 @@
       color: #65676b;
       margin-left: auto;
     }
+    .notice {
+      background: #fff3cd;
+      border: 1px solid #ffeaa7;
+      color: #856404;
+      padding: 10px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .notice code {
+      background: rgba(0,0,0,0.05);
+      padding: 2px 4px;
+      border-radius: 3px;
+      font-family: monospace;
+    }
+    .tooltip {
+      cursor: help;
+      border-bottom: 1px dotted #e41e3f;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -158,6 +177,15 @@
 <body>
   <div class="container">
     <h1>📊 Instagram Followers Dashboard</h1>
+    <div class="notice" id="noticeBox">
+      <strong>Instagram is blocking datacenter IPs.</strong> If you see errors, add your Instagram <code>sessionid</code> cookie as a Railway environment variable named <code>INSTAGRAM_SESSION_ID</code>. <a href="#" onclick="toggleHelp(); return false;">How?</a>
+      <div id="helpText" style="display:none; margin-top:8px;">
+        1. Open Instagram in your browser and log in.<br>
+        2. Press F12 → Application/Storage → Cookies → instagram.com → copy <code>sessionid</code>.<br>
+        3. In Railway, go to your service → Variables → New Variable → Name <code>INSTAGRAM_SESSION_ID</code>, Value your cookie.<br>
+        4. Redeploy.
+      </div>
+    </div>
     <div class="toolbar">
       <button class="btn-primary" onclick="addRow()">+ Add Row</button>
       <button class="btn-secondary" onclick="addRows(5)">+ 5 Rows</button>
@@ -281,6 +309,11 @@
       document.getElementById('statusText').textContent = text;
     }
 
+    function toggleHelp() {
+      const el = document.getElementById('helpText');
+      el.style.display = el.style.display === 'none' ? 'block' : 'none';
+    }
+
     let debounceTimers = new Map();
 
     function onUrlInput(input) {
@@ -317,7 +350,7 @@
           setCell(tr, 'username', data.username || 'Error');
           setCell(tr, 'full_name', '<span class="error">Error</span>');
           setCell(tr, 'followers', '<span class="error">—</span>');
-          setCell(tr, 'status', '<span class="error">✕</span>');
+          setCell(tr, 'status', `<span class="error tooltip" title="${escapeHtml(data.error || '')}">✕</span>`);
         } else {
           setCell(tr, 'username', data.username || '');
           setCell(tr, 'full_name', data.full_name || '');

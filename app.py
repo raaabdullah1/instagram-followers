@@ -1,3 +1,4 @@
+import os
 import re
 import time
 import urllib.parse
@@ -6,6 +7,8 @@ import requests
 from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
+
+INSTAGRAM_SESSION_ID = os.environ.get("INSTAGRAM_SESSION_ID", "").strip()
 
 EXCLUDE_USERNAMES = {
     "p", "reel", "reels", "tv", "stories", "explore", "direct",
@@ -44,18 +47,25 @@ def get_session() -> requests.Session:
         "Referer": "https://www.instagram.com/",
         "Origin": "https://www.instagram.com",
     })
+    if INSTAGRAM_SESSION_ID:
+        session.cookies.set("sessionid", INSTAGRAM_SESSION_ID, domain=".instagram.com")
     return session
 
 
-def _fetch_with_session(username: str, session: requests.Session) -> tuple[int, dict]:
+def _fetch_with_session(username: str, session: requests.Session, timeout: int = 30) -> tuple[int, dict]:
     url = "https://i.instagram.com/api/v1/users/web_profile_info/"
-    resp = session.get(url, params={"username": username}, timeout=20)
-    if resp.status_code != 200:
-        return resp.status_code, {"error": f"HTTP {resp.status_code}: {resp.text[:200]}"}
     try:
-        return 200, resp.json()
+        resp = session.get(url, params={"username": username}, timeout=timeout)
+        if resp.status_code != 200:
+            return resp.status_code, {"error": f"HTTP {resp.status_code}: {resp.text[:200]}"}
+        try:
+            return 200, resp.json()
+        except Exception as e:
+            return 200, {"error": f"Invalid JSON: {e}"}
+    except requests.exceptions.Timeout:
+        return 408, {"error": "Request timed out (Instagram is blocking this IP)"}
     except Exception as e:
-        return 200, {"error": f"Invalid JSON: {e}"}
+        return 500, {"error": f"Request failed: {e}"}
 
 
 def get_profile_info(username: str, session: requests.Session) -> dict:
@@ -81,6 +91,8 @@ def get_profile_info(username: str, session: requests.Session) -> dict:
 
         if status != 200 or data.get("status") == "fail":
             error_msg = data.get("message") or data.get("error") or f"HTTP {status}"
+            if not INSTAGRAM_SESSION_ID and (status in (401, 403, 429, 408) or "timed out" in error_msg.lower()):
+                error_msg += " | Try adding INSTAGRAM_SESSION_ID (see instructions)"
             return {
                 "username": username,
                 "full_name": "Error",
@@ -114,6 +126,24 @@ def get_profile_info(username: str, session: requests.Session) -> dict:
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/api/debug")
+def api_debug():
+    url = request.args.get("url", "").strip()
+    if not url:
+        return jsonify({"error": "No URL provided"}), 400
+    username = extract_username(url)
+    if username is None:
+        return jsonify({"error": "Could not extract username from URL"}), 400
+    session = get_session()
+    status, data = _fetch_with_session(username, session, timeout=30)
+    return jsonify({
+        "username": username,
+        "status": status,
+        "has_session_id": bool(INSTAGRAM_SESSION_ID),
+        "response": data,
+    })
 
 
 @app.route("/api/profile")
