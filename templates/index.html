@@ -41,6 +41,51 @@
     .btn-secondary:hover { background: #d8dadf; }
     .btn-export { background: #42b72a; color: white; }
     .btn-export:hover { background: #36a420; }
+    .btn-bulk { background: #833ab4; color: white; }
+    .btn-bulk:hover { background: #6a2b91; }
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.4);
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: white;
+      padding: 20px;
+      border-radius: 10px;
+      width: 90%;
+      max-width: 500px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    }
+    .modal h2 {
+      font-size: 18px;
+      margin-bottom: 12px;
+    }
+    .modal p {
+      font-size: 13px;
+      color: #65676b;
+      margin-bottom: 12px;
+    }
+    .modal textarea {
+      width: 100%;
+      height: 160px;
+      padding: 10px;
+      border: 1px solid #e4e6eb;
+      border-radius: 6px;
+      font-size: 14px;
+      resize: vertical;
+      margin-bottom: 12px;
+      font-family: inherit;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
     .status {
       font-size: 13px;
       color: #65676b;
@@ -116,6 +161,7 @@
     <div class="toolbar">
       <button class="btn-primary" onclick="addRow()">+ Add Row</button>
       <button class="btn-secondary" onclick="addRows(5)">+ 5 Rows</button>
+      <button class="btn-bulk" onclick="openBulkPaste()">Bulk Paste</button>
       <button class="btn-export" onclick="exportCSV()">Export CSV</button>
       <span class="status" id="statusText"></span>
     </div>
@@ -132,6 +178,18 @@
       </thead>
       <tbody id="tbody"></tbody>
     </table>
+  </div>
+
+  <div class="modal-overlay" id="bulkModal">
+    <div class="modal">
+      <h2>Bulk Paste Links</h2>
+      <p>Paste one Instagram link per line. We will auto-fill all rows.</p>
+      <textarea id="bulkInput" placeholder="https://instagram.com/user1\nhttps://instagram.com/user2\nhttps://instagram.com/user3"></textarea>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeBulkPaste()">Cancel</button>
+        <button class="btn-primary" onclick="submitBulkPaste()">Process Links</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -156,6 +214,71 @@
 
     function addRows(n) {
       for (let i = 0; i < n; i++) addRow();
+    }
+
+    function openBulkPaste() {
+      document.getElementById('bulkModal').classList.add('open');
+      document.getElementById('bulkInput').focus();
+    }
+
+    function closeBulkPaste() {
+      document.getElementById('bulkModal').classList.remove('open');
+    }
+
+    async function submitBulkPaste() {
+      const raw = document.getElementById('bulkInput').value;
+      const urls = raw.split(/\n/).map(u => u.trim()).filter(u => u);
+      if (!urls.length) {
+        alert('Please paste at least one URL.');
+        return;
+      }
+      closeBulkPaste();
+      document.getElementById('bulkInput').value = '';
+
+      // Clear existing rows and add new ones
+      document.getElementById('tbody').innerHTML = '';
+      rowCounter = 0;
+      const rows = urls.map(url => addRowWithUrl(url));
+
+      // Process sequentially with a small delay to avoid rate limits
+      for (let i = 0; i < rows.length; i++) {
+        updateStatus(`Processing ${i + 1}/${rows.length}...`);
+        await fetchProfile(rows[i], urls[i]);
+        if (i < rows.length - 1) await wait(500);
+      }
+      updateStatus(`Done. ${rows.length} links processed.`);
+      setTimeout(() => updateStatus(''), 3000);
+    }
+
+    function addRowWithUrl(url) {
+      rowCounter++;
+      const tbody = document.getElementById('tbody');
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="row-num">${rowCounter}</td>
+        <td class="col-url"><input type="text" placeholder="https://instagram.com/username" value="${escapeHtml(url)}" oninput="onUrlInput(this)"></td>
+        <td class="col-username" data-field="username"></td>
+        <td class="col-name" data-field="full_name"></td>
+        <td class="col-followers" data-field="followers"></td>
+        <td class="col-status" data-field="status"></td>
+      `;
+      tbody.appendChild(tr);
+      setCell(tr, 'status', '<span class="loading"></span>');
+      return tr;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function wait(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function updateStatus(text) {
+      document.getElementById('statusText').textContent = text;
     }
 
     let debounceTimers = new Map();
@@ -238,6 +361,11 @@
 
     // Start with 3 rows
     addRows(3);
+
+    // Close modal on Escape key
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeBulkPaste();
+    });
   </script>
 </body>
 </html>
